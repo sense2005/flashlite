@@ -83,8 +83,9 @@ final class FlashSchemeHandler: NSObject, WKURLSchemeHandler {
 struct FlashWebView: UIViewRepresentable {
     let swfName: String
     var onExit: () -> Void
+    var onRotate: () -> Void = {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(onExit: onExit) }
+    func makeCoordinator() -> Coordinator { Coordinator(onExit: onExit, onRotate: onRotate) }
 
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
@@ -127,9 +128,6 @@ struct FlashWebView: UIViewRepresentable {
         comps.path = "/player.html"
         comps.queryItems = [
             URLQueryItem(name: "swf", value: swfName),
-            URLQueryItem(name: "dpr", value: "1"),
-            URLQueryItem(name: "r", value: "0.6"),
-            URLQueryItem(name: "q", value: "low"),
             URLQueryItem(name: "embed", value: "1")
         ]
         if let u = comps.url { wv.load(URLRequest(url: u)) }
@@ -146,11 +144,20 @@ struct FlashWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let onExit: () -> Void
+        let onRotate: () -> Void
         weak var webView: WKWebView?
-        init(onExit: @escaping () -> Void) { self.onExit = onExit }
+        init(onExit: @escaping () -> Void, onRotate: @escaping () -> Void) {
+            self.onExit = onExit
+            self.onRotate = onRotate
+        }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-            if let s = message.body as? String, s == "close" { onExit() }
+            guard let s = message.body as? String else { return }
+            switch s {
+            case "close": onExit()
+            case "rotate": onRotate()
+            default: break
+            }
         }
     }
 }
@@ -165,16 +172,40 @@ struct PlayerScreen: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            FlashWebView(swfName: item.url.lastPathComponent) { dismiss() }
+            FlashWebView(swfName: item.url.lastPathComponent,
+                         onExit: { dismiss() },
+                         onRotate: { OrientationManager.shared.toggle() })
                 .ignoresSafeArea()
-            if showHUD {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .background(Color.black.opacity(0.45))
-                        .foregroundColor(.white.opacity(0.85))
+            if !showHUD {
+                Button { withAnimation { showHUD = true } } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 26, height: 26)
+                        .background(Color.black.opacity(0.22))
+                        .foregroundColor(.white.opacity(0.45))
                         .clipShape(Circle())
+                }
+                .padding(.top, 6)
+                .padding(.trailing, 8)
+            }
+            if showHUD {
+                HStack(spacing: 10) {
+                    Button { OrientationManager.shared.toggle() } label: {
+                        Image(systemName: "rectangle.landscape.rotate")
+                            .font(.system(size: 13, weight: .bold))
+                            .frame(width: 30, height: 30)
+                            .background(Color.black.opacity(0.45))
+                            .foregroundColor(.white.opacity(0.85))
+                            .clipShape(Circle())
+                    }
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .frame(width: 30, height: 30)
+                            .background(Color.black.opacity(0.45))
+                            .foregroundColor(.white.opacity(0.85))
+                            .clipShape(Circle())
+                    }
                 }
                 .padding(.top, 10)
                 .padding(.trailing, 14)
@@ -183,21 +214,17 @@ struct PlayerScreen: View {
         .modifier(HideSystemOverlays())
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            requestLandscape()
+            OrientationManager.shared.forceLandscape()
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 withAnimation { showHUD = false }
             }
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-    }
-
-    private func requestLandscape() {
-        if #available(iOS 16.0, *) {
-            guard let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene }).first else { return }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            OrientationManager.shared.set(.portrait)
         }
     }
+
 }
 
 /// iOS16+ 隐藏 Home 指示器；低版本忽略
