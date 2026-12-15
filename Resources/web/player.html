@@ -163,6 +163,28 @@
 <script src="package/ruffle.js"></script>
 <script>
 (function () {
+  // 自愈：某些后端不支持 BitmapData.draw（本作地图与碰撞依赖它），自动降级到 canvas 再来一次
+  (function () {
+    var origErr = console.error;
+    console.error = function () {
+      try {
+        var s = Array.prototype.join.call(arguments, ' ');
+        if (s.indexOf('BitmapData.draw') >= 0 && s.indexOf('does not support') >= 0) {
+          if (sessionStorage.getItem('fl.canvasFallback') !== '1') {
+            sessionStorage.setItem('fl.canvasFallback', '1');
+            try {
+              var o = JSON.parse(localStorage.getItem('flashlite.opts') || '{}');
+              o.render = 'canvas';
+              localStorage.setItem('flashlite.opts', JSON.stringify(o));
+            } catch (e) {}
+            location.reload();
+          }
+        }
+      } catch (e) {}
+      return origErr.apply(console, arguments);
+    };
+  })();
+
   var Q = new URLSearchParams(location.search);
   var RAW = Q.get('swf') || 'game.swf';
   var SWF = RAW;
@@ -177,6 +199,9 @@
   var S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('flashlite.opts') || '{}'));
   if (Q.get('r')) S.scale = parseFloat(Q.get('r'));
   if (Q.get('q')) S.qual = Math.max(0, QUAL.indexOf(Q.get('q')));
+  if (Q.get('render')) S.render = Q.get('render');
+  // WebGPU 后端不支持 BitmapData.draw（本作大厅用到了），永久禁用
+  if (S.render === 'webgpu') S.render = 'webgl';
   function save() { try { localStorage.setItem('flashlite.opts', JSON.stringify(S)); } catch (e) {} }
 
   // ---------- 默认键位（百分比坐标，w/h 也是百分比） ----------
@@ -230,7 +255,8 @@
   function onResize() { requestAnimationFrame(fit); }
 
   // ---------- 启动 ----------
-  var CHAIN = { auto: ['webgpu', 'webgl', 'canvas'],
+  // WebGPU 后端在 iOS WKWebView 上会卡住（自动模式曾因此停在转场），默认只用 webgl
+  var CHAIN = { auto: ['webgl', 'canvas'],
                 webgpu: ['webgpu', 'webgl', 'canvas'],
                 webgl: ['webgl', 'canvas'],
                 canvas: ['canvas'] };
