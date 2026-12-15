@@ -58,6 +58,26 @@
   #bind { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center;
     background: rgba(0,0,0,.78); color: #ffd79a; font-size: 16px; text-align: center; padding: 24px; }
   #bind.show { display: flex; }
+  /* 选键面板 */
+  #picker { position: fixed; inset: 0; z-index: 60; background: rgba(10,9,7,.94); display: none;
+    flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 12px 12px; }
+  #picker.on { display: flex; }
+  .pkhead { font-size: 14px; color: #e9dfc8; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+  .pkclose { font-size: 13px; color: #c9a86a; padding: 4px 8px; }
+  #pkGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 8px; }
+  .pk { height: 46px; border-radius: 10px; background: rgba(40,34,26,.95); color: #f0e6cf;
+    border: 1px solid rgba(120,104,74,.6); font: 700 15px -apple-system, "PingFang SC", sans-serif; }
+  .pk:active { background: rgba(90,76,52,.95); }
+  .pkfoot { padding-top: 8px; text-align: center; }
+  .pkfoot a { color: #8d8371; font-size: 12px; text-decoration: underline; }
+  .presets { display: inline-flex; gap: 6px; }
+  .pz { padding: 6px 10px; border-radius: 8px; background: rgba(40,34,26,.95); color: #f0e6cf;
+    border: 1px solid rgba(120,104,74,.6); font-size: 12px; }
+  .pz.on { background: #6d5430; border-color: #c9a86a; }
+  .diag { display: none; margin: 8px 0 0; padding: 8px; border-radius: 8px; background: rgba(0,0,0,.5);
+    color: #b9d7a6; font: 11px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  .diag.on { display: block; }
 </style>
 </head>
 <body>
@@ -77,6 +97,19 @@
 
 <div id="set">
   <h3>播放设置</h3>
+  <div class="row"><label>性能预设</label>
+    <span class="presets">
+      <button class="pz" data-p="0">省电</button>
+      <button class="pz" data-p="1">流畅</button>
+      <button class="pz" data-p="2">高清</button>
+    </span><b id="vPreset"></b></div>
+  <div class="row"><label>渲染后端</label>
+    <select id="sRenderer">
+      <option value="auto">自动（GPU）</option>
+      <option value="webgl">WebGL（最省电）</option>
+      <option value="webgpu">WebGPU（最快）</option>
+      <option value="canvas">Canvas（兼容）</option>
+    </select><b></b></div>
   <div class="row"><label>渲染倍率</label><input type="range" id="sScale" min="35" max="100" step="5"><b id="vScale"></b></div>
   <div class="row"><label>画面质量</label><input type="range" id="sQual" min="0" max="2" step="1"><b id="vQual"></b></div>
   <div class="row"><label>画面比例</label>
@@ -87,12 +120,25 @@
       <option value="169">16:9</option>
       <option value="stretch">拉伸填满</option>
     </select><b></b></div>
+  <div class="row"><label>按键通道</label>
+    <select id="sAlt">
+      <option value="0">直接事件（按住连发）</option>
+      <option value="1">模拟输入（兼容老旧 SWF）</option>
+    </select><b></b></div>
   <div class="row"><label>手柄大小</label><input type="range" id="sPad" min="60" max="150" step="5"><b id="vPad"></b></div>
   <div class="row"><label>手柄透明度</label><input type="range" id="sAlpha" min="15" max="100" step="5"><b id="vAlpha"></b></div>
   <button class="big" id="bEditKeys">编辑键位（拖动 / 添加 / 删除）</button>
   <button class="big" id="bResetKeys">恢复默认键位</button>
+  <button class="big" id="bDiag">诊断信息（按键/焦点/帧率）</button>
+  <pre id="diagBox" class="diag"></pre>
   <button class="big" id="bClose">保存并重载</button>
   <p class="hint">渲染倍率越低越流畅；改倍率会重载播放器。键位布局和比例会记住。</p>
+</div>
+
+<div id="picker">
+  <div class="pkhead">点一下要加进手柄的按键<span class="pkclose" id="pkClose">关闭</span></div>
+  <div id="pkGrid"></div>
+  <div class="pkfoot"><a id="pkCapture">接了蓝牙键盘？点这里直接按键捕获</a></div>
 </div>
 
 <div id="bind">按下要绑定的按键…<br><span style="font-size:12px;color:#9b917c">（外接键盘 / 蓝牙手柄按键）</span></div>
@@ -127,7 +173,7 @@
   var isNative = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.fl);
 
   // ---------- 设置 ----------
-  var DEF = { scale: 0.6, qual: 0, pad: 1, alpha: 0.55, ratio: 'auto', keys: null, hidePadMs: 0 };
+  var DEF = { scale: 0.55, qual: 0, pad: 1, alpha: 0.55, ratio: 'auto', render: 'auto', altInput: 0, keys: null, hidePadMs: 0 };
   var S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('flashlite.opts') || '{}'));
   if (Q.get('r')) S.scale = parseFloat(Q.get('r'));
   if (Q.get('q')) S.qual = Math.max(0, QUAL.indexOf(Q.get('q')));
@@ -135,10 +181,10 @@
 
   // ---------- 默认键位（百分比坐标，w/h 也是百分比） ----------
   var DEF_KEYS = [
-    { id: 'left',  label: '◀', code: 'ArrowLeft',  kc: 37, x: 0.03, y: 0.74, w: 0.12, h: 0.12 },
-    { id: 'right', label: '▶', code: 'ArrowRight', kc: 39, x: 0.17, y: 0.74, w: 0.12, h: 0.12 },
-    { id: 'up',    label: '▲', code: 'ArrowUp',    kc: 38, x: 0.10, y: 0.58, w: 0.12, h: 0.12 },
-    { id: 'down',  label: '▼', code: 'ArrowDown',  kc: 40, x: 0.10, y: 0.88, w: 0.12, h: 0.12 },
+    { id: 'left',  label: '◀\nA', code: 'KeyA', kc: 65, x: 0.03, y: 0.74, w: 0.12, h: 0.12 },
+    { id: 'right', label: '▶\nD', code: 'KeyD', kc: 68, x: 0.17, y: 0.74, w: 0.12, h: 0.12 },
+    { id: 'up',    label: '▲\nW', code: 'KeyW', kc: 87, x: 0.10, y: 0.58, w: 0.12, h: 0.12 },
+    { id: 'down',  label: '▼\nS', code: 'KeyS', kc: 83, x: 0.10, y: 0.88, w: 0.12, h: 0.12 },
     { id: 'j',     label: 'J\n攻击', code: 'KeyJ', kc: 74, x: 0.62, y: 0.80, w: 0.18, h: 0.14 },
     { id: 'k',     label: 'K\n技',   code: 'KeyK', kc: 75, x: 0.62, y: 0.62, w: 0.13, h: 0.13 },
     { id: 'l',     label: 'L\n剑',   code: 'KeyL', kc: 76, x: 0.80, y: 0.62, w: 0.13, h: 0.13 },
@@ -184,13 +230,24 @@
   function onResize() { requestAnimationFrame(fit); }
 
   // ---------- 启动 ----------
+  var CHAIN = { auto: ['webgpu', 'webgl', 'canvas'],
+                webgpu: ['webgpu', 'webgl', 'canvas'],
+                webgl: ['webgl', 'canvas'],
+                canvas: ['canvas'] };
+  var curTry = 0;
+  function curRenderer() {
+    var c = CHAIN[S.render] || CHAIN.auto;
+    return c[Math.min(curTry, c.length - 1)];
+  }
+
   function start() {
     window.RufflePlayer = window.RufflePlayer || {};
     var ruffle = window.RufflePlayer.newest();
     player = ruffle.createPlayer();
+    player.setAttribute('tabindex', '0');
     stage.appendChild(player);
     fit();
-    player.ruffle().load({
+    var cfgBase = {
       url: SWF,
       autoplay: 'on',
       unmuteOverlay: 'hidden',
@@ -198,11 +255,25 @@
       scale: S.ratio === 'stretch' ? 'exactFit' : 'showAll',
       quality: QUAL[S.qual],
       splashScreen: false,
+      preferredRenderer: curRenderer(),
       contextMenu: 'off',
       allowScriptAccess: false,
       logLevel: 'error',
       openUrlMode: 'deny'
-    }).then(stageReady).catch(fail);
+    };
+    player.ruffle().load(cfgBase).then(function () { curTry = 0; stageReady(); }).catch(function (e) {
+      // 后端起不来就顺链降级：webgpu → webgl → canvas
+      var chain = CHAIN[S.render] || CHAIN.auto;
+      curTry++;
+      if (curTry < chain.length) {
+        try { player.remove(); } catch (x) {}
+        player = null;
+        setTimeout(start, 150);
+        return;
+      }
+      curTry = 0;
+      fail(e);
+    });
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
@@ -249,10 +320,21 @@
     if (player && player.shadowRoot) {
       var cv = player.shadowRoot.querySelector('canvas');
       if (cv) out.push(cv);
+      var ct = player.shadowRoot.querySelector('#container');
+      if (ct) out.push(ct);
     }
     if (player) out.push(player);
-    out.push(window);
+    out.push(document, window);
     return out;
+  }
+  function grabFocus() {
+    try {
+      if (!player) return;
+      if (player.tabIndex < 0) player.tabIndex = 0;
+      player.focus({ preventScroll: true });
+      var ct = player.shadowRoot && player.shadowRoot.querySelector('#container');
+      if (ct && ct.focus) { ct.tabIndex = 0; ct.focus({ preventScroll: true }); }
+    } catch (e) {}
   }
   function keyName(code) {
     if (!code) return '';
@@ -277,9 +359,32 @@
     });
     return ev;
   }
+  var DIAG = { sent: 0, last: '', targets: 0, focus: false };
+  function fireAlt(type, k) {
+    // 模拟输入通道：Ruffle 内部把 input 事件翻成 keydown/keyup，兼容性最好但没有「按住」
+    try {
+      var vi = player && player.shadowRoot && player.shadowRoot.querySelector('#virtual-keyboard');
+      if (!vi) return false;
+      var ch = keyName(k.code);
+      if (!ch || ch.length > 1) return false;
+      if (type === 'keyup') return true;
+      vi.value = ch;
+      vi.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    } catch (e) { return false; }
+  }
+
   function fire(type, k) {
     if (!k) return;
-    if (type === 'keydown') { try { player && player.focus && player.focus(); } catch (e) {} }
+    grabFocus();
+    if (S.altInput && fireAlt(type, k)) return;
+    if (type === 'keydown') {
+      DIAG.sent++;
+      DIAG.last = k.code + '/' + k.kc;
+      DIAG.targets = evTargets().length;
+      var ae = document.activeElement;
+      DIAG.focus = !!(ae && /ruffle/i.test(ae.tagName || ''));
+    }
     var ts = evTargets();
     for (var i = 0; i < ts.length; i++) { try { ts[i].dispatchEvent(makeEv(type, k.code, k.kc)); } catch (e) {} }
   }
@@ -387,12 +492,51 @@
     document.addEventListener('keydown', onKey, true);
   }
 
-  function addKey() {
-    var k = { id: 'k' + Date.now(), label: '?', code: 'Space', kc: 32, x: 0.44, y: 0.5, w: 0.14, h: 0.12 };
-    S.keys.push(k);
-    save(); renderPad();
-    bindNewKey(k);
+  // 内置按键清单：点一下就加，不需要外接键盘
+  var KEYLIST = (function () {
+    var list = [];
+    var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for (var i = 0; i < letters.length; i++) {
+      list.push({ label: letters[i], code: 'Key' + letters[i], kc: letters.charCodeAt(i) });
+    }
+    for (var d = 0; d <= 9; d++) list.push({ label: String(d), code: 'Digit' + d, kc: 48 + d });
+    [
+      ['空格', 'Space', 32], ['回车', 'Enter', 13], ['Esc', 'Escape', 27], ['Tab', 'Tab', 9],
+      ['Shift', 'ShiftLeft', 16], ['Ctrl', 'ControlLeft', 17], ['Alt', 'AltLeft', 18],
+      ['←', 'ArrowLeft', 37], ['↑', 'ArrowUp', 38], ['→', 'ArrowRight', 39], ['↓', 'ArrowDown', 40],
+      ['F1', 'F1', 112], ['F2', 'F2', 113], ['F3', 'F3', 114], ['F4', 'F4', 115],
+      ['F5', 'F5', 116], ['F6', 'F6', 117], ['F7', 'F7', 118], ['F8', 'F8', 119],
+      ['Z(旧)', 'KeyZ', 90], ['X', 'KeyX', 88], ['C', 'KeyC', 67], ['V', 'KeyV', 86],
+      ['+', 'Equal', 187], ['-', 'Minus', 189], [',', 'Comma', 188], ['.', 'Period', 190]
+    ].forEach(function (a) { list.push({ label: a[0], code: a[1], kc: a[2] }); });
+    return list;
+  })();
+
+  function addKey() { openPicker(); }
+
+  function openPicker() {
+    var ov = document.getElementById('picker');
+    var grid = document.getElementById('pkGrid');
+    grid.innerHTML = '';
+    KEYLIST.forEach(function (a) {
+      var b = document.createElement('button');
+      b.className = 'pk';
+      b.textContent = a.label;
+      b.onclick = function () {
+        var k = { id: 'k' + Date.now() + Math.floor(Math.random() * 999),
+                  label: a.label, code: a.code, kc: a.kc,
+                  x: 0.44, y: 0.5, w: 0.14, h: 0.12 };
+        var n = S.keys.length;
+        k.x = 0.30 + (n % 4) * 0.16;
+        k.y = 0.25 + (Math.floor(n / 4) % 4) * 0.15;
+        S.keys.push(k);
+        save(); renderPad(); closePicker();
+      };
+      grid.appendChild(b);
+    });
+    ov.classList.add('on');
   }
+  function closePicker() { document.getElementById('picker').classList.remove('on'); }
 
   // ---------- 顶栏 ----------
   document.getElementById('bPad').onclick = function () { pad.classList.toggle('hidden'); };
@@ -443,11 +587,39 @@
     sRatio.value = S.ratio || 'auto';
     sPad.value = Math.round(S.pad * 100); vPad.textContent = Math.round(S.pad * 100) + '%';
     sAlpha.value = Math.round(S.alpha * 100); vAlpha.textContent = Math.round(S.alpha * 100) + '%';
+    var sr = document.getElementById('sRenderer');
+    if (sr) sr.value = S.render || 'auto';
+    var sa = document.getElementById('sAlt');
+    if (sa) sa.value = S.altInput ? '1' : '0';
+    markPreset();
     applyCss();
   }
   sScale.oninput = function () { S.scale = sScale.value / 100; vScale.textContent = sScale.value + '%'; };
   sQual.oninput = function () { S.qual = +sQual.value; vQual.textContent = QUAL[S.qual]; };
   sRatio.onchange = function () { S.ratio = sRatio.value; save(); fit(); };
+  document.getElementById('sAlt').onchange = function () { S.altInput = this.value === '1'; save(); };
+  var sRenderer = document.getElementById('sRenderer');
+  sRenderer.onchange = function () { S.render = sRenderer.value; save(); location.reload(); };
+
+  var PRESETS = [
+    { scale: 0.45, qual: 0, render: 'webgl' },   // 省电
+    { scale: 0.6,  qual: 0, render: 'webgl' },   // 流畅
+    { scale: 0.9,  qual: 2, render: 'webgl' }    // 高清
+  ];
+  function markPreset() {
+    var idx = -1;
+    PRESETS.forEach(function (pz, i) {
+      if (Math.abs(pz.scale - S.scale) < 0.001 && pz.qual === S.qual && (pz.render === S.render || (S.render === 'auto' && pz.render === 'webgl'))) idx = i;
+    });
+    document.querySelectorAll('.pz').forEach(function (b, i) { b.classList.toggle('on', i === idx); });
+  }
+  document.querySelectorAll('.pz').forEach(function (b) {
+    b.onclick = function () {
+      var pz = PRESETS[+b.dataset.p];
+      S.scale = pz.scale; S.qual = pz.qual; S.render = pz.render; save();
+      syncUI(); location.reload();
+    };
+  });
   sPad.oninput = function () { S.pad = sPad.value / 100; vPad.textContent = sPad.value + '%'; applyCss(); };
   sAlpha.oninput = function () { S.alpha = sAlpha.value / 100; vAlpha.textContent = sAlpha.value + '%'; applyCss(); };
   var setEl = document.getElementById('set');
@@ -463,9 +635,33 @@
     setEl.classList.remove('show');
     document.getElementById('bEdit').click();
   };
+  document.getElementById('bDiag').onclick = function () {
+    var box = document.getElementById('diagBox');
+    var p2 = player, cv = p2 && p2.shadowRoot && p2.shadowRoot.querySelector('canvas');
+    window.FL.fps(800).then(function (f) {
+      box.textContent =
+        '渲染后端: ' + curRenderer() + '\n' +
+        '画布: ' + (cv ? cv.width + 'x' + cv.height : '无') +
+        '   舞台: ' + stage.clientWidth + 'x' + stage.clientHeight + '\n' +
+        '渲染倍率: ' + S.scale + '   质量: ' + QUAL[S.qual] + '\n' +
+        'rAF: ' + Math.round(f) + ' fps\n' +
+        '已发按键: ' + DIAG.sent + '   最近: ' + DIAG.last + '\n' +
+        '事件目标数: ' + DIAG.targets + '   有焦点: ' + DIAG.focus + '\n' +
+        '键位数: ' + S.keys.length + '   按下中: ' + Object.keys(held).join(',');
+      box.classList.add('on');
+    });
+  };
   document.getElementById('bResetKeys').onclick = function () {
     S.keys = JSON.parse(JSON.stringify(DEF_KEYS));
     save(); renderPad(); syncUI();
+  };
+
+  document.getElementById('pkClose').onclick = function () { closePicker(); };
+  document.getElementById('pkCapture').onclick = function () {
+    closePicker();
+    var k = { id: 'k' + Date.now(), label: '?', code: 'Space', kc: 32,
+              x: 0.44, y: 0.5, w: 0.14, h: 0.12 };
+    S.keys.push(k); save(); renderPad(); bindNewKey(k);
   };
 
   // ---------- 生命周期 ----------
