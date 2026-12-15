@@ -1,0 +1,7 @@
+﻿build/
+DerivedData/
+*.ipa
+*.xcuserstate
+xcuserdata/
+Resources/web/package/
+.DS_Store

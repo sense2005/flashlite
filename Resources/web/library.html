@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0b0d">
+<title>闪客 FlashLite</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root{
+    --bg:#0b0b0d; --card:#16140f; --card2:#1d1a13; --line:#2b2618;
+    --text:#efe6d2; --dim:#9a8d72; --accent:#ffa83a; --accent2:#ffd68a;
+    --pad: max(14px, env(safe-area-inset-left)); --padt: max(10px, env(safe-area-inset-top));
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+    overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+  body{padding:var(--padt) var(--pad) calc(20px + env(safe-area-inset-bottom));max-width:760px;margin:0 auto}
+
+  header{display:flex;align-items:center;gap:12px;padding:8px 0 16px}
+  .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(160deg,#ffb64a,#ff7a1a);
+    display:flex;align-items:center;justify-content:center;font-size:21px;color:#241300;
+    box-shadow:0 6px 18px rgba(255,140,40,.28)}
+  h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.3px}
+  h1 small{display:block;font-size:11px;color:var(--dim);font-weight:400;letter-spacing:1.2px;margin-top:1px}
+  .grow{flex:1}
+  .ghost{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:10px;
+    padding:8px 12px;font-size:13px}
+  .primary{border:0;background:linear-gradient(160deg,#ffb64a,#ff8c22);color:#241300;font-weight:700;
+    border-radius:11px;padding:10px 16px;font-size:14px}
+
+  .hero{background:radial-gradient(120% 120% at 0% 0%,#241d10 0%,#14120d 60%);border:1px solid var(--line);
+    border-radius:16px;padding:16px;margin-bottom:16px}
+  .hero b{display:block;font-size:15px;margin-bottom:4px}
+  .hero p{margin:0;color:var(--dim);font-size:12.5px;line-height:1.55}
+
+  .sec{display:flex;align-items:center;gap:8px;margin:18px 2px 9px;color:var(--dim);font-size:12px;letter-spacing:.6px}
+  .sec:after{content:"";flex:1;height:1px;background:var(--line)}
+
+  .item{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:12px;margin-bottom:10px}
+  .item:active{background:var(--card2)}
+  .badge{width:44px;height:44px;border-radius:11px;background:rgba(255,168,58,.14);border:1px solid rgba(255,168,58,.22);
+    display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:10.5px;font-weight:800;letter-spacing:.5px}
+  .meta{flex:1;min-width:0}
+  .meta .n{font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .meta .s{color:var(--dim);font-size:11.5px;margin-top:3px}
+  .play{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,168,58,.35);background:rgba(255,168,58,.12);
+    color:var(--accent);font-size:0;display:flex;align-items:center;justify-content:center}
+  .play:before{content:"";width:0;height:0;border-left:12px solid var(--accent);border-top:8px solid transparent;border-bottom:8px solid transparent;margin-left:3px}
+
+  .empty{text-align:center;padding:34px 12px;color:var(--dim)}
+  .empty .ic{font-size:46px;opacity:.5;margin-bottom:10px}
+  .empty p{margin:6px 0 16px;font-size:13px;line-height:1.7}
+
+  .tip{margin-top:18px;color:#6f6552;font-size:11.5px;line-height:1.7}
+  #toast{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,10px);
+    background:rgba(0,0,0,.82);border:1px solid var(--line);color:var(--text);font-size:12.5px;
+    padding:9px 14px;border-radius:10px;opacity:0;transition:.22s;pointer-events:none}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  .sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:50}
+  .sheet.show{display:flex}
+  .sheet .panel{width:100%;background:#15130e;border-radius:18px 18px 0 0;padding:8px 0 calc(10px + env(safe-area-inset-bottom));
+    border-top:1px solid var(--line)}
+  .sheet .ttl{padding:14px 18px 8px;color:var(--dim);font-size:12px}
+  .sheet button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text);
+    padding:14px 18px;font-size:15.5px;border-top:1px solid var(--line)}
+  .sheet button.danger{color:#ff7b6b}
+  .sheet button.cancel{color:var(--dim);text-align:center;border-top:8px solid #0b0b0d}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">ϟ</div>
+  <h1>闪客 FlashLite<small>SWF PLAYER</small></h1>
+  <div class="grow"></div>
+  <button class="primary" id="btnAdd">导入 SWF</button>
+</header>
+
+<div class="hero">
+  <b>手机上直接玩 Flash</b>
+  <p>导入 .swf 就能玩，内置 Ruffle 引擎；卡的话在播放页 ⚙ 里把「渲染倍率」调到 50%。</p>
+</div>
+
+<div class="sec">我的游戏</div>
+<div id="list"></div>
+
+<div id="empty" class="empty" style="display:none">
+  <div class="ic">🎮</div>
+  <b>还没有游戏</b>
+  <p>点右上角「导入 SWF」选文件<br>或者把 .swf 存到「文件」App 再选它</p>
+</div>
+
+<div class="tip">数据只存在这台设备的浏览器里，不上传任何服务器。<br>把它「添加到主屏幕」，就和 App 一样用。</div>
+
+<input type="file" id="file" accept=".swf,application/x-shockwave-flash" multiple style="display:none">
+<div id="toast"></div>
+
+<div class="sheet" id="sheet">
+  <div class="panel">
+    <div class="ttl" id="sheetTitle">操作</div>
+    <button id="actPlay">▶︎ 开始游戏</button>
+    <button id="actDel" class="danger">删除</button>
+    <button id="actCancel" class="cancel">取消</button>
+  </div>
+</div>
+
+<script src="fl-store.js"></script>
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var listEl = $('#list'), emptyEl = $('#empty'), fileEl = $('#file');
+  var items = [], current = null;
+
+  function fmt(n) {
+    if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n > 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+  function ago(ts) {
+    var d = (Date.now() - (ts || 0)) / 1000;
+    if (d < 60) return '刚刚';
+    if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+    if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+    return Math.floor(d / 86400) + ' 天前';
+  }
+  function toast(t) {
+    var el = $('#toast'); el.textContent = t; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('show'); }, 1800);
+  }
+
+  function render() {
+    listEl.innerHTML = '';
+    emptyEl.style.display = items.length ? 'none' : 'block';
+    items.forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'item';
+      row.innerHTML =
+        '<div class="badge">SWF</div>' +
+        '<div class="meta"><div class="n"></div><div class="s"></div></div>' +
+        '<div class="play"></div>';
+      row.querySelector('.n').textContent = it.name;
+      row.querySelector('.s').textContent = fmt(it.size || 0) + ' · ' + ago(it.date);
+      row.addEventListener('click', function () { play(it); });
+      var press;
+      row.addEventListener('pointerdown', function () { press = setTimeout(function () { menu(it); }, 550); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+        row.addEventListener(ev, function () { clearTimeout(press); });
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  function load() {
+    if (!window.FLStore) { toast('存储不可用（请用 Safari 打开）'); return; }
+    FLStore.list().then(function (rows) { items = rows || []; render(); }).catch(function (e) { toast('读取失败：' + e.message); });
+  }
+
+  function play(it) {
+    FLStore.touch(it.id);
+    location.href = 'player.html?id=' + it.id + '&name=' + encodeURIComponent(it.name);
+  }
+
+  function menu(it) {
+    current = it;
+    $('#sheetTitle').textContent = it.name;
+    $('#sheet').classList.add('show');
+  }
+  $('#actPlay').onclick = function () { $('#sheet').classList.remove('show'); if (current) play(current); };
+  $('#actDel').onclick = function () {
+    var it = current; $('#sheet').classList.remove('show');
+    if (!it) return;
+    FLStore.remove(it.id).then(function () { toast('已删除'); load(); });
+  };
+  $('#actCancel').onclick = function () { $('#sheet').classList.remove('show'); };
+  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') $('#sheet').classList.remove('show'); });
+
+  $('#btnAdd').onclick = function () { fileEl.click(); };
+  fileEl.onchange = function () {
+    var files = Array.prototype.slice.call(fileEl.files || []);
+    if (!files.length) return;
+    var ok = 0, done = 0;
+    files.forEach(function (f) {
+      if (!/\.swf$/i.test(f.name)) { done++; return; }
+      FLStore.add(f).then(function () { ok++; }).catch(function (e) { toast('导入失败：' + e.message); })
+        .then(function () { if (++done === files.length) { toast('已导入 ' + ok + ' 个'); load(); fileEl.value = ''; } });
+    });
+  };
+
+  // 首次进入：把 App 内置示例放进库里（如果服务器上存在 game.swf）
+  function seed() {
+    fetch('game.swf', { method: 'HEAD' }).then(function (r) {
+      if (!r.ok) return;
+      return FLStore.list().then(function (rows) {
+        if ((rows || []).some(function (x) { return x.name === '火柴人勇者试炼'; })) return;
+        return fetch('game.swf').then(function (r2) { return r2.blob(); }).then(function (b) {
+          var f = new File([b], '火柴人勇者试炼.swf', { type: 'application/x-shockwave-flash' });
+          return FLStore.add(f).then(load);
+        });
+      });
+    }).catch(function () {});
+  }
+
+  load();
+  setTimeout(seed, 1500);
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>

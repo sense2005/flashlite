@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>FlashLite</title>
+<style>
+  :root { --padScale: 1; --padAlpha: .55; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; height: 100%; background: #07080a; color: #e9e2d2; overflow: hidden;
+    font: 13px/1.4 -apple-system, "PingFang SC", sans-serif; overscroll-behavior: none; }
+  #stageBox { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  #stageWrap { position: relative; transform-origin: center center; }
+  #stage { display: block; }
+  #stage ruffle-player, #stage embed, #stage canvas {
+    width: 100%; height: 100%; display: block;
+    image-rendering: pixelated; image-rendering: -webkit-optimize-contrast; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #c9a86a; letter-spacing: 2px; pointer-events: none; transition: opacity .35s; z-index: 30; }
+  /* 虚拟手柄 */
+  #pad { position: fixed; inset: 0; pointer-events: none; z-index: 20; opacity: var(--padAlpha); }
+  #pad.hidden { display: none; }
+  .cluster { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+    pointer-events: auto; transform: scale(var(--padScale)); transform-origin: bottom left; }
+  .cluster.dpad { left: calc(12px + env(safe-area-inset-left)); grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 50px); }
+  .cluster.acts { right: calc(12px + env(safe-area-inset-right)); transform-origin: bottom right;
+    grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 50px); }
+  .key { display: flex; align-items: center; justify-content: center; border-radius: 12px;
+    background: rgba(36,31,24,.86); border: 1px solid rgba(120,104,74,.75); color: #f0e6cf;
+    font-weight: 700; font-size: 15px; touch-action: none; }
+  .key:active, .key.on { background: rgba(96,80,52,.95); transform: translateY(1px); }
+  .key.wide { grid-column: span 2; }
+  .key.small { font-size: 11px; letter-spacing: .5px; }
+  .empty { visibility: hidden; }
+  /* 顶栏 */
+  #bar { position: fixed; left: 0; right: 0; top: 0; z-index: 25; display: flex; gap: 8px; align-items: center;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(0,0,0,.55), rgba(0,0,0,0)); }
+  #bar .btn { pointer-events: auto; width: 38px; height: 34px; border-radius: 9px; border: 1px solid rgba(120,104,74,.6);
+    background: rgba(20,17,13,.72); color: #e9dfc7; font-size: 16px; line-height: 1; }
+  #bar .title { flex: 1; text-align: center; color: #b8a884; font-size: 12px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  #set { position: fixed; inset: 0; z-index: 40; display: none; background: rgba(6,6,8,.9);
+    padding: calc(24px + env(safe-area-inset-top)) 22px; }
+  #set.show { display: block; }
+  #set h3 { margin: 0 0 14px; font-size: 15px; color: #d9c79b; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+  .row label { width: 84px; color: #a4977a; }
+  .row input[type=range] { flex: 1; }
+  .row b { width: 48px; text-align: right; color: #e9dfc7; font-weight: 600; }
+  #set .close { margin-top: 18px; width: 100%; height: 42px; border-radius: 10px; border: 1px solid rgba(120,104,74,.7);
+    background: rgba(36,31,24,.9); color: #f0e6cf; font-size: 15px; }
+  #dbg { position: fixed; left: 8px; top: 46px; z-index: 35; display: none;
+    font: 11px/1.4 ui-monospace, Consolas, monospace; color: #9ef; background: rgba(0,0,0,.6); padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="stageBox"><div id="stageWrap"><div id="stage"></div></div></div>
+<div id="loading">正在启动 Flash 引擎…</div>
+<div id="dbg"></div>
+
+<div id="bar">
+  <button class="btn" id="bBack" title="返回">‹</button>
+  <div class="title" id="bTitle">FlashLite</div>
+  <button class="btn" id="bPad" title="手柄">▣</button>
+  <button class="btn" id="bSet" title="设置">⚙</button>
+</div>
+
+<div id="pad">
+  <div class="cluster dpad">
+    <div class="key empty"></div><div class="key" data-k="w">W</div><div class="key empty"></div>
+    <div class="key" data-k="a">A</div><div class="key" data-k="s">S</div><div class="key" data-k="d">D</div>
+  </div>
+  <div class="cluster acts">
+    <div class="key small" data-k="l">L<br>剑</div><div class="key small" data-k="k">K<br>技</div><div class="key empty"></div>
+    <div class="key wide" data-k="j">J　攻击</div>
+  </div>
+</div>
+
+<div id="set">
+  <h3>播放设置</h3>
+  <div class="row"><label>渲染倍率</label><input type="range" id="sScale" min="40" max="100" step="5"><b id="vScale"></b></div>
+  <div class="row"><label>画面质量</label><input type="range" id="sQual" min="0" max="2" step="1"><b id="vQual"></b></div>
+  <div class="row"><label>手柄大小</label><input type="range" id="sPad" min="70" max="140" step="5"><b id="vPad"></b></div>
+  <div class="row"><label>手柄透明度</label><input type="range" id="sAlpha" min="20" max="100" step="5"><b id="vAlpha"></b></div>
+  <button class="close" id="bClose">完成（自动重载）</button>
+</div>
+
+<script>
+// 关键性能开关：把 Ruffle 看到的设备像素比压到 1（或 ?dpr=2），
+// 否则 iPhone 上 canvas 会按 3x 渲染 = 9 倍填充率，直接卡死。
+(function () {
+  var d = parseFloat(new URLSearchParams(location.search).get('dpr') || '1');
+  d = Math.max(0.75, Math.min(3, d));
+  try {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: function () { return d; } });
+    Object.defineProperty(window, 'webkitDevicePixelRatio', { configurable: true, get: function () { return d; } });
+  } catch (e) {}
+})();
+</script>
+<script src="fl-store.js"></script>
+<script src="package/ruffle.js"></script>
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search);
+  var RAW = Q.get('swf') || 'game.swf';
+  // 裸文件名在 App 里（flashlite:// 页面）走自定义协议读沙盒；网页上按相对路径读
+  var SWF = RAW;
+  if (!/^[a-z][a-z0-9+.\-]*:/i.test(RAW) && location.protocol === 'flashlite:') {
+    SWF = 'flashlite://swf/' + encodeURIComponent(RAW);
+  }
+
+  var KEYMAP = {
+    w: ['KeyW', 87], a: ['KeyA', 65], s: ['KeyS', 83], d: ['KeyD', 68],
+    j: ['KeyJ', 74], k: ['KeyK', 75], l: ['KeyL', 76],
+    up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39]
+  };
+  var QUAL = ['low', 'medium', 'high'];
+
+  // ---- 持久化设置 ----
+  var DEF = { scale: 0.6, qual: 0, pad: 1, alpha: 0.55 };
+  var S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('flashlite.opts') || '{}'));
+  if (Q.get('r')) S.scale = parseFloat(Q.get('r'));
+  if (Q.get('q')) S.qual = Math.max(0, QUAL.indexOf(Q.get('q')));
+  function save() { localStorage.setItem('flashlite.opts', JSON.stringify(S)); }
+  function applyCss() {
+    document.documentElement.style.setProperty('--padScale', S.pad);
+    document.documentElement.style.setProperty('--padAlpha', S.alpha);
+  }
+
+  var stage = document.getElementById('stage');
+  var wrap = document.getElementById('stageWrap');
+  var box = document.getElementById('stageBox');
+  var loading = document.getElementById('loading');
+  var player = null;
+  var stageW = +(Q.get('w') || 600), stageH = +(Q.get('h') || 420);
+
+  function fit() {
+    // 舞台在屏幕内的显示尺寸（保持 4:3 之类由 swf 决定，先按窗口比例铺满高度）
+    var bw = box.clientWidth, bh = box.clientHeight;
+    var s = Math.min(bw / stageW, bh / stageH);
+    var dw = Math.round(stageW * s), dh = Math.round(stageH * s);
+    // 实际渲染分辨率 = 显示尺寸 × 渲染倍率
+    var rw = Math.max(160, Math.round(dw * S.scale)), rh = Math.max(120, Math.round(dh * S.scale));
+    stage.style.width = rw + 'px';
+    stage.style.height = rh + 'px';
+    wrap.style.width = dw + 'px';
+    wrap.style.height = dh + 'px';
+    // 用 CSS 把低分辨率画面放大到显示尺寸，省填充率
+    var k = dw / rw;
+    stage.style.transform = 'scale(' + k + ')';
+    stage.style.transformOrigin = 'top left';
+    wrap.style.overflow = 'hidden';
+    stage.style.position = 'absolute';
+    stage.style.left = '0'; stage.style.top = '0';
+  }
+
+  function start() {
+    window.RufflePlayer = window.RufflePlayer || {};
+    var ruffle = window.RufflePlayer.newest();
+    player = ruffle.createPlayer();
+    stage.appendChild(player);
+    fit();
+    player.ruffle().load({
+      url: SWF,
+      autoplay: 'on',
+      unmuteOverlay: 'hidden',
+      letterbox: 'on',
+      scale: 'showAll',
+      quality: QUAL[S.qual],
+      splashScreen: false,
+      contextMenu: 'off',
+      allowScriptAccess: false,
+      logLevel: 'error',
+      openUrlMode: 'deny'
+    }).then(done).catch(fail);
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      var cv = player.shadowRoot && player.shadowRoot.querySelector('canvas');
+      if (cv || tries > 40) { clearInterval(iv); done(); }
+    }, 250);
+    function done() {
+      loading.style.opacity = 0;
+      setTimeout(function () { loading.style.display = 'none'; }, 300);
+      try { player.focus(); } catch (e) {}
+      setTimeout(fit, 60);
+    }
+    function fail(e) { loading.textContent = '载入失败：' + (e && e.message ? e.message : e); }
+  }
+  var TITLE = decodeURIComponent(Q.get('name') || RAW).replace(/\.swf$/i, '');
+  var ID = Q.get('id');
+  function boot() {
+    if (ID && window.FLStore) {
+      FLStore.blobURL(ID).then(function (r) { SWF = r.url; TITLE = r.name; start(); })
+        .catch(function (e) { loading.textContent = '打不开：' + (e && e.message ? e.message : e); });
+    } else if (ID) {
+      loading.textContent = '这个浏览器不允许本地存储，请用 Safari 打开';
+    } else {
+      start();
+    }
+  }
+  if (document.readyState === 'complete') boot();
+  else window.addEventListener('load', boot);
+  window.addEventListener('resize', function () { setTimeout(fit, 0); });
+
+  // ---- 触摸 → 真实键盘事件 ----
+  function targets() {
+    var out = [];
+    if (player && player.shadowRoot) {
+      var cv = player.shadowRoot.querySelector('canvas');
+      if (cv) out.push(cv);
+    }
+    if (player) out.push(player);
+    out.push(window);
+    return out;
+  }
+  function makeEv(type, code, keyCode) {
+    var key = code.indexOf('Key') === 0 ? code.slice(3).toLowerCase() : code.replace('Arrow', '').toLowerCase();
+    var ev = new KeyboardEvent(type, { key: key, code: code, keyCode: keyCode, which: keyCode,
+      bubbles: true, cancelable: true, composed: true });
+    try {
+      Object.defineProperty(ev, 'keyCode', { get: function () { return keyCode; } });
+      Object.defineProperty(ev, 'which', { get: function () { return keyCode; } });
+    } catch (e) {}
+    return ev;
+  }
+  function fire(type, k) {
+    var m = KEYMAP[k]; if (!m) return;
+    if (type === 'keydown') { try { if (player && player.focus) player.focus(); } catch (e) {} }
+    var ts = targets();
+    for (var i = 0; i < ts.length; i++) { try { ts[i].dispatchEvent(makeEv(type, m[0], m[1])); } catch (e) {} }
+  }
+  var held = {};
+  function press(k, el) {
+    if (held[k]) return;
+    el.classList.add('on');
+    fire('keydown', k);
+    held[k] = setInterval(function () { fire('keydown', k); }, 120);
+  }
+  function release(k, el) {
+    if (!held[k]) return;
+    clearInterval(held[k]); delete held[k];
+    el.classList.remove('on');
+    fire('keyup', k);
+  }
+  var pad = document.getElementById('pad');
+  function bindPad(root) {
+    root.querySelectorAll('.key[data-k]').forEach(function (el) {
+      var k = el.dataset.k;
+      el.addEventListener('pointerdown', function (e) { e.preventDefault(); el.setPointerCapture && el.setPointerCapture(e.pointerId); press(k, el); });
+      el.addEventListener('pointerup', function (e) { e.preventDefault(); release(k, el); });
+      el.addEventListener('pointercancel', function () { release(k, el); });
+      el.addEventListener('lostpointercapture', function () { release(k, el); });
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    });
+  }
+  bindPad(pad);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { Object.keys(held).forEach(function (k) {
+      clearInterval(held[k]); delete held[k];
+      document.querySelectorAll('.key[data-k="' + k + '"]').forEach(function (el) { el.classList.remove('on'); });
+    }); }
+  });
+
+  // ---- 顶栏 / 设置 ----
+  document.getElementById('bPad').onclick = function () { pad.classList.toggle('hidden'); };
+  var EMBED = Q.get('embed') === '1';
+  document.getElementById('bBack').onclick = function () {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.fl) {
+      window.webkit.messageHandlers.fl.postMessage('close');
+    } else if (history.length > 1) { history.back(); } else { location.href = 'index.html'; }
+  };
+  if (!EMBED) document.getElementById('bBack').style.display = '';
+  document.getElementById('bTitle').textContent = (TITLE || RAW).split('/').pop();
+  var setEl = document.getElementById('set');
+  var sScale = document.getElementById('sScale'), vScale = document.getElementById('vScale');
+  var sQual = document.getElementById('sQual'), vQual = document.getElementById('vQual');
+  var sPad = document.getElementById('sPad'), vPad = document.getElementById('vPad');
+  var sAlpha = document.getElementById('sAlpha'), vAlpha = document.getElementById('vAlpha');
+  function syncUI() {
+    sScale.value = Math.round(S.scale * 100); vScale.textContent = Math.round(S.scale * 100) + '%';
+    sQual.value = S.qual; vQual.textContent = QUAL[S.qual];
+    sPad.value = Math.round(S.pad * 100); vPad.textContent = Math.round(S.pad * 100) + '%';
+    sAlpha.value = Math.round(S.alpha * 100); vAlpha.textContent = Math.round(S.alpha * 100) + '%';
+    applyCss();
+  }
+  syncUI();
+  sScale.oninput = function () { S.scale = sScale.value / 100; vScale.textContent = sScale.value + '%'; };
+  sQual.oninput = function () { S.qual = +sQual.value; vQual.textContent = QUAL[S.qual]; };
+  sPad.oninput = function () { S.pad = sPad.value / 100; vPad.textContent = sPad.value + '%'; applyCss(); };
+  sAlpha.oninput = function () { S.alpha = sAlpha.value / 100; vAlpha.textContent = sAlpha.value + '%'; applyCss(); };
+  document.getElementById('bSet').onclick = function () { setEl.classList.add('show'); };
+  document.getElementById('bClose').onclick = function () { save(); setEl.classList.remove('show'); location.reload(); };
+
+  // ---- 给原生壳/调试用的接口 ----
+  window.FL = {
+    opts: S,
+    setScale: function (v) { S.scale = v; save(); fit(); },
+    fps: function (ms) {
+      return new Promise(function (res) {
+        var n = 0, t0 = performance.now();
+        function tick() { n++; if (performance.now() - t0 < ms) requestAnimationFrame(tick); else res(n * 1000 / (performance.now() - t0)); }
+        requestAnimationFrame(tick);
+      });
+    },
+    stage: function () { return { w: stageW, h: stageH, scale: S.scale }; }
+  };
+  if (Q.get('debug') === '1') document.getElementById('dbg').style.display = 'block';
+})();
+</script>
+</body>
+</html>

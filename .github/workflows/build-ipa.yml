@@ -1,0 +1,88 @@
+name: build-ipa
+
+# 在 GitHub 的 macOS 机器上编出未签名 IPA（Windows 上无需 Mac）
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Fetch Ruffle engine
+        run: |
+          set -eo pipefail
+          mkdir -p Resources/web/package
+          cd "$RUNNER_TEMP"
+          npm pack @ruffle-rs/ruffle --silent > pkg.txt
+          tar -xzf "$(cat pkg.txt)"
+          cp -R package/. "$GITHUB_WORKSPACE/Resources/web/package/"
+          ls -lh "$GITHUB_WORKSPACE/Resources/web/package" | head -n 20
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -eo pipefail
+          xcodebuild \
+            -project FlashLite.xcodeproj \
+            -scheme FlashLite \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            build | tail -n 40
+
+      - name: Package IPA
+        run: |
+          set -eo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "app: $APP"
+          du -sh "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry FlashLite.ipa Payload
+          ls -lh FlashLite.ipa
+          du -sh FlashLite.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlashLite-ipa
+          path: out/FlashLite.ipa
+          if-no-files-found: error
+
+      # 把 IPA 提交到 builds 分支，便于在 API 上下载（artifact 下载走另一个域名）
+      - name: Publish IPA to builds branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eo pipefail
+          B64=$(base64 -i out/FlashLite.ipa | tr -d '\n')
+          gh api -X POST "repos/$REPO/git/refs" -f ref=refs/heads/builds -f sha="$GITHUB_SHA" >/dev/null 2>&1 || true
+          SHA=$(gh api "repos/$REPO/contents/FlashLite.ipa?ref=builds" --jq .sha 2>/dev/null || true)
+          if [ -n "$SHA" ]; then
+            gh api -X PUT "repos/$REPO/contents/FlashLite.ipa" \
+              -f message="ipa run #${{ github.run_number }}" -f content="$B64" -f branch=builds -f sha="$SHA" >/dev/null
+          else
+            gh api -X PUT "repos/$REPO/contents/FlashLite.ipa" \
+              -f message="ipa run #${{ github.run_number }}" -f content="$B64" -f branch=builds >/dev/null
+          fi
+          echo "已提交到 builds 分支"

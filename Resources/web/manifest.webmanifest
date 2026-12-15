@@ -1,0 +1,15 @@
+﻿{
+  "name": "闪客 FlashLite",
+  "short_name": "FlashLite",
+  "description": "在手机上直接玩 Flash（SWF）小游戏",
+  "start_url": "library.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
