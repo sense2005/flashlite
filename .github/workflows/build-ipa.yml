@@ -27,7 +27,7 @@ jobs:
           set -eo pipefail
           mkdir -p Resources/web/package
           cd "$RUNNER_TEMP"
-          npm pack @ruffle-rs/ruffle --silent > pkg.txt
+          npm pack @ruffle-rs/ruffle@0.9.0-nightly.2026.12.15 --silent > pkg.txt
           tar -xzf "$(cat pkg.txt)"
           cp -R package/. "$GITHUB_WORKSPACE/Resources/web/package/"
           ls -lh "$GITHUB_WORKSPACE/Resources/web/package" | head -n 20
