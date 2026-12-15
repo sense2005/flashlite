@@ -68,21 +68,9 @@ jobs:
           path: out/FlashLite.ipa
           if-no-files-found: error
 
-      # 把 IPA 提交到 builds 分支，便于在 API 上下载（artifact 下载走另一个域名）
-      - name: Publish IPA to builds branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
+      - name: Summary
         run: |
-          set -eo pipefail
-          B64=$(base64 -i out/FlashLite.ipa | tr -d '\n')
-          gh api -X POST "repos/$REPO/git/refs" -f ref=refs/heads/builds -f sha="$GITHUB_SHA" >/dev/null 2>&1 || true
-          SHA=$(gh api "repos/$REPO/contents/FlashLite.ipa?ref=builds" --jq .sha 2>/dev/null || true)
-          if [ -n "$SHA" ]; then
-            gh api -X PUT "repos/$REPO/contents/FlashLite.ipa" \
-              -f message="ipa run #${{ github.run_number }}" -f content="$B64" -f branch=builds -f sha="$SHA" >/dev/null
-          else
-            gh api -X PUT "repos/$REPO/contents/FlashLite.ipa" \
-              -f message="ipa run #${{ github.run_number }}" -f content="$B64" -f branch=builds >/dev/null
-          fi
-          echo "已提交到 builds 分支"
+          echo "### FlashLite IPA" >> $GITHUB_STEP_SUMMARY
+          ls -lh out/FlashLite.ipa >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "下载：本页底部 Artifacts → FlashLite-ipa" >> $GITHUB_STEP_SUMMARY
